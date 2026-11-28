@@ -196,6 +196,26 @@ QUnit.test('can parse a version 0 tkhd', function(assert) {
   }]);
 });
 
+QUnit.test('can parse a version 1 mdhd with a 64-bit duration', function(assert) {
+  var
+    longMdhd = box('mdhd',
+      0x01, // version 1
+      0x00, 0x00, 0x00, // flags
+      0x00, 0x00, 0x00, 0x00,
+      0x00, 0x00, 0x00, 0x02, // creation_time
+      0x00, 0x00, 0x00, 0x00,
+      0x00, 0x00, 0x00, 0x03, // modification_time
+      0x00, 0x00, 0x00, 0x3c, // timescale
+      0x00, 0x00, 0x00, 0x01,
+      0x00, 0x00, 0x00, 0x00, // duration = 2^32
+      0x15, 0xc7, // 'eng' language
+      0x00, 0x00);
+
+  assert.equal(mp4.tools.inspect(new Uint8Array(longMdhd))[0].duration,
+    0x100000000,
+    'parsed a 64-bit duration');
+});
+
 QUnit.test('can parse a version 0 mdhd', function(assert) {
   assert.deepEqual(mp4.tools.inspect(new Uint8Array(mdhd0)), [{
     type: 'mdhd',

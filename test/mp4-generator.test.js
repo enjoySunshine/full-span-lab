@@ -26,7 +26,7 @@ var
   validateMvhd, validateTrak, validateTkhd, validateMdia,
   validateMdhd, validateHdlr, validateMinf, validateDinf,
   validateStbl, validateStsd, validateMvex,
-  validateVideoSample, validateAudioSample;
+  validateVideoSample, validateAudioSample, validateDurationInInitSegment;
 
 QUnit.module('MP4 Generator');
 
@@ -291,6 +291,75 @@ validateMvex = function(mvex, options) {
     }]
   }, mvex, 'writes a movie extends box');
 };
+
+validateDurationInInitSegment = function(assert, duration) {
+  var
+    data = mp4.generator.initSegment([{
+      id: 1,
+      duration: duration,
+      type: 'audio',
+      audioobjecttype: 2,
+      channelcount: 2,
+      samplerate: 44100,
+      samplingfrequencyindex: 3,
+      samplesize: 16
+    }]),
+    init = tools.inspect(data),
+    mvhd = init[1].boxes[0],
+    trak = init[1].boxes[1],
+    tkhd = trak.boxes[0],
+    mdhd = trak.boxes[1].boxes[0],
+    sample = trak.boxes[1].boxes[2].boxes[2].boxes[0].sampleDescriptions[0];
+
+  // the movie duration stays unknown
+  assert.equal(mvhd.duration, 0xffffffff, 'movie header duration is unknown');
+  assert.equal(mvhd.version, 0, 'movie header stays version 0');
+
+  // both track headers must report the same, untruncated duration
+  assert.equal(tkhd.duration, duration, 'track header duration round trips');
+  assert.equal(mdhd.duration, duration, 'media header duration round trips');
+  assert.equal(tkhd.version, mdhd.version, 'track and media headers use the same version');
+
+  // the audio timescale must be the sample rate and must not be disturbed
+  // by the box layout change
+  assert.equal(mdhd.timescale, 44100, 'media header timescale is the sample rate');
+  assert.equal(sample.samplerate, 44100, 'sample rate is preserved');
+};
+
+QUnit.test('writes a 32-bit track duration in version 0 headers', function(assert) {
+  var
+    data = mp4.generator.moov([{
+      id: 7,
+      duration: 1000,
+      type: 'audio',
+      audioobjecttype: 2,
+      channelcount: 2,
+      samplerate: 48000,
+      samplingfrequencyindex: 3,
+      samplesize: 16
+    }]),
+    boxes = tools.inspect(data),
+    trak = boxes[0].boxes[1],
+    tkhd = trak.boxes[0],
+    mdhd = trak.boxes[1].boxes[0];
+
+  assert.equal(tkhd.version, 0, 'short track durations keep version 0 tkhd');
+  assert.equal(mdhd.version, 0, 'short track durations keep version 0 mdhd');
+  assert.equal(tkhd.duration, 1000, 'wrote the short duration');
+  assert.equal(mdhd.duration, 1000, 'wrote the short duration');
+});
+
+QUnit.test('writes a full 32-bit track duration without truncation', function(assert) {
+  validateDurationInInitSegment(assert, 0xffffffff);
+});
+
+QUnit.test('writes long track durations in version 1 headers', function(assert) {
+  validateDurationInInitSegment(assert, Math.pow(2, 32));
+});
+
+QUnit.test('writes a 64-bit track duration larger than 32 bits', function(assert) {
+  validateDurationInInitSegment(assert, 5000000000);
+});
 
 QUnit.test('generates a video moov', function(assert) {
   var
